@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>מחשבון סימולציית פרישה</title>
+  <style>
+    :root{
+      --bg:#f6f8fb;
+      --card:#ffffff;
+      --accent:#1f6fbf;
+      --muted:#666;
+    }
+    body{font-family:Arial, Helvetica, sans-serif;background:var(--bg);color:#111;margin:0;padding:20px;display:flex;justify-content:center}
+    .wrap{max-width:820px;width:100%}
+    header{background:linear-gradient(90deg,#f8fbff,#eef6ff);padding:18px;border-radius:10px;margin-bottom:14px;box-shadow:0 4px 14px rgba(0,0,0,0.04)}
+    h1{margin:0;font-size:20px}
+    p.lead{margin:6px 0 0;color:var(--muted);font-size:14px}
+    .card{background:var(--card);padding:18px;border-radius:10px;box-shadow:0 6px 18px rgba(10,20,40,0.04);margin-bottom:12px}
+    label{display:block;margin-top:8px;font-weight:600}
+    input[type="number"]{width:100%;padding:10px;border-radius:6px;border:1px solid #ddd;margin-top:6px;font-size:15px}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .btn{display:inline-block;background:var(--accent);color:white;padding:12px 18px;border-radius:8px;border:none;font-weight:700;margin-top:12px;cursor:pointer}
+    .result{font-size:16px}
+    .big{font-size:28px;font-weight:800;color:#0b4b8a;margin-top:8px}
+    .muted{color:var(--muted);font-size:13px}
+    .foot{font-size:13px;color:var(--muted);margin-top:10px}
+    @media (max-width:720px){ .row { grid-template-columns: 1fr } .big{font-size:24px} }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>סימולציית קצבה לפני פרישה</h1>
+      <p class="lead">הכנס מספרים ולחץ על "חשב קצבה" לקבלת התוצאה מיד.</p>
+    </header>
+
+    <div class="card" id="inputCard">
+      <div class="muted">שדות קלט</div>
+      <div class="row">
+        <div>
+          <label>גיל פרישה</label>
+          <input id="retirementAge" type="number" min="55" max="75" value="67" />
+        </div>
+        <div>
+          <label>יתרת צבור בקרן פנסיה (₪)</label>
+          <input id="balance" type="number" value="1000000" />
+        </div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <div>
+          <label>מקדמת המרה</label>
+          <input id="conversion" type="number" value="200" />
+        </div>
+        <div>
+          <label>נקודות זיכוי</label>
+          <input id="points" type="number" step="0.25" value="2.25" />
+        </div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <div>
+          <label>הכנסה חודשית נוספת בפרישה (₪)</label>
+          <input id="additionalIncomeMonthly" type="number" value="0" />
+        </div>
+        <div>
+          <label>ניכויי ביטוח לאומי (₪)</label>
+          <input id="ni" type="number" value="0" />
+        </div>
+      </div>
+      <div style="margin-top:12px">
+        <button id="calcBtn" class="btn">חשב קצבה</button>
+      </div>
+    </div>
+
+    <div class="card" id="resultCard" style="display:none">
+      <div class="result">
+        <div>קצבה חודשית ברוטו: <span id="grossM" class="big">-</span> ₪</div>
+        <div style="margin-top:6px">פטור מס חודשי משוער: <strong id="exemptM">-</strong> ₪ (תקרה: <span id="capSpan">9430</span> ₪)</div>
+        <div style="margin-top:6px">הכנסה חייבת מס חודשית משוער: <strong id="taxableM">-</strong> ₪</div>
+        <div style="margin-top:6px">מס חודשי משוער: <strong id="taxM">-</strong> ₪</div>
+        <div style="margin-top:12px">קצבה נטו חודשית משוערת: <span id="netM" class="big">-</span> ₪</div>
+        <div class="foot">הערה: זוהי סימולציה. לקבלת חישוב מדויק יש לבדוק תקנון קרן ונקודות זכות.</div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const CAP_KZT_2025 = 9430;
+const EXEMPT_RATE = 0.57;
+const ONE_POINT_ANNUAL = 242*12; // כ-2,904 ₪ לשנה
+
+const TAX_BRACKETS_2025 = [
+  {threshold: 7010*12, rate: 0.10},
+  {threshold: 10060*12, rate: 0.14},
+  {threshold: 16150*12, rate: 0.20},
+  {threshold: 22440*12, rate: 0.31},
+  {threshold: 46690*12, rate: 0.35},
+  {threshold: 60130*12, rate: 0.47},
+  {threshold: 1e12, rate: 0.50}
+];
+
+function grossMonthly(balance, coeff){ return balance/coeff; }
+function exemptMonthly(gross){ return Math.min(gross,CAP_KZT_2025)*EXEMPT_RATE; }
+function computeTaxAnnual(taxableAnnual){
+  let tax=0, prev=0;
+  for(const b of TAX_BRACKETS_2025){
+    const band = Math.max(0, Math.min(taxableAnnual,b.threshold)-prev);
+    tax+=band*b.rate;
+    prev=b.threshold;
+    if(taxableAnnual<=b.threshold) break;
+  }
+  return tax;
+}
+function formatN(num){return Number(num).toLocaleString('he-IL',{maximumFractionDigits:0});}
+
+document.getElementById('calcBtn').addEventListener('click', ()=>{
+  const retirementAge=Number(document.getElementById('retirementAge').value);
+  const balance=Number(document.getElementById('balance').value);
+  const conversion=Number(document.getElementById('conversion').value);
+  const points=Number(document.getElementById('points').value)||0;
+  const addMonthly=Number(document.getElementById('additionalIncomeMonthly').value)||0;
+  const ni=Number(document.getElementById('ni').value)||0;
+
+  if(!balance||balance<=0){alert('סכום צבור לא תקין'); return;}
+  if(!conversion||conversion<=0){alert('מקדמת המרה לא תקינה'); return;}
+
+  const grossM=grossMonthly(balance,conversion);
+  const exemptM=exemptMonthly(grossM);
+  const taxableM=Math.max(0,grossM-exemptM)+addMonthly;
+  const taxableAnnual=taxableM*12;
+  const rawTaxAnnual=computeTaxAnnual(taxableAnnual);
+  const taxCreditAnnual=Math.max(0, points*ONE_POINT_ANNUAL);
+  const taxAfterCreditsAnnual=Math.max(0, rawTaxAnnual-taxCreditAnnual);
+  const taxMonthly=taxAfterCreditsAnnual/12;
+  const netM=grossM-taxMonthly-ni;
+
+  document.getElementById('grossM').textContent=formatN(grossM);
+  document.getElementById('exemptM').textContent=formatN(exemptM);
+  document.getElementById('taxableM').textContent=formatN(taxableM);
+  document.getElementById('taxM').textContent=formatN(taxMonthly);
+  document.getElementById('netM').textContent=formatN(netM);
+  document.getElementById('capSpan').textContent=formatN(CAP_KZT_2025);
+  document.getElementById('resultCard').style.display='block';
+});
+</script>
+</body>
+</html>
